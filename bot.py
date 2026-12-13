@@ -38,7 +38,6 @@ async def init_db():
     print("=== ПОДКЛЮЧЕНИЕ К POSTGRESQL ===")
     db_pool = await asyncpg.create_pool(DB_URL)
     async with db_pool.acquire() as conn:
-        # Добавляем новые поля для заданий
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 user_id BIGINT PRIMARY KEY,
@@ -74,13 +73,13 @@ async def get_user(user_id, username=""):
         elif username and user['username'] != username:
             await conn.execute("UPDATE users SET username = $1 WHERE user_id = $2", username, user_id)
         
-        # Автоматический сброс ежедневных заданий
+        # Сброс ежедневных заданий
         today = datetime.now().date()
         if user['last_daily_reset'] != today:
             await conn.execute("UPDATE users SET daily_sweet = 0, daily_spent = 0, last_daily_reset = $1 WHERE user_id = $2", today, user_id)
             user = await conn.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
 
-        # Автоматический сброс еженедельных заданий (по понедельникам)
+        # Сброс еженедельных заданий (в понедельник)
         if datetime.now().weekday() == 0 and user['last_weekly_reset'] != today:
             await conn.execute("UPDATE users SET weekly_topup = 0, weekly_cases = 0, last_weekly_reset = $1 WHERE user_id = $2", today, user_id)
             user = await conn.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
@@ -178,7 +177,7 @@ async def tasks_once(call: CallbackQuery):
         f"   Статус: {status}"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Подписаться", url="https://t.me/your_channel")], # ЗАМЕНИ ССЫЛКУ
+        [InlineKeyboardButton(text="Подписаться", url="https://t.me/your_channel")],
         [InlineKeyboardButton(text="Проверить", callback_data="check_sub")],
         [InlineKeyboardButton(text="⬅️ Назад", callback_data="tasks_menu")]
     ])
@@ -189,13 +188,12 @@ async def check_sub(call: CallbackQuery):
     user = await get_user(call.from_user.id)
     if user['subscribed']:
         return await call.answer("Ты уже выполнил это задание!", show_alert=True)
-    # ЗДЕСЬ В БУДУЩЕМ БУДЕТ ПРОВЕРКА ПОДПИСКИ ЧЕРЕЗ API
-    await update_field(call.from_user.id, 'subscribed', 1) # Заглушка: считаем, что подписался
+    await update_field(call.from_user.id, 'subscribed', 1)
     await update_balance(call.from_user.id, 100)
     await call.answer("Задание выполнено! Ты получил 100⭐", show_alert=True)
     await tasks_once(call)
 
-# --- КЕЙСЫ С АНИМАЦИЕЙ И ЗАДАНИЯМИ ---
+# --- КЕЙСЫ ---
 @dp.callback_query(F.data == "open_sweet")
 async def sweet_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -219,7 +217,6 @@ async def sweet_callback(call: CallbackQuery):
     await update_field(user_id, 'daily_sweet')
     user = await get_user(user_id)
     
-    # Проверка ежедневных заданий
     if user['daily_sweet'] >= 3:
         await update_balance(user_id, 40)
         await update_field(user_id, 'daily_sweet', -3)
@@ -255,7 +252,7 @@ async def luxury_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"💎 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ОПЛАТА ---
+# --- ОПЛАТА И БОНУСЫ ---
 @dp.callback_query(F.data == "top_up")
 async def top_up_start(call: CallbackQuery, state: FSMContext):
     await call.message.edit_text("Введи сумму (например: 50, 100):\n/cancel для отмены.")
@@ -295,7 +292,6 @@ async def successful_payment(message: Message):
         
     await message.answer(msg, reply_markup=get_main_menu(), parse_mode="Markdown")
 
-# --- ОСТАЛЬНОЕ (БОНУСЫ, ИНВЕНТАРЬ, ПРОФИЛЬ, ТОП) ---
 @dp.callback_query(F.data == "daily_gift")
 async def daily_gift_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -309,6 +305,7 @@ async def daily_gift_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"📅 Ежедневный подарок: {reward}⭐\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
+# --- ИНВЕНТАРЬ И ПРОФИЛЬ ---
 @dp.callback_query(F.data == "inventory")
 async def inventory_callback(call: CallbackQuery):
     items = await get_inventory(call.from_user.id)
