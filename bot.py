@@ -10,7 +10,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 import os
 
-# --- НАСТРОЙКИ ---
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 DB_URL = os.getenv("DATABASE_URL")
 PRICE_SWEET = 30
@@ -33,7 +32,6 @@ class TransferStates(StatesGroup):
 class TopUpStates(StatesGroup):
     waiting_for_amount = State()
 
-# --- БАЗА ДАННЫХ ---
 async def init_db():
     global db_pool
     print("=== ПОДКЛЮЧЕНИЕ К POSTGRESQL ===")
@@ -116,7 +114,6 @@ async def find_user_by_username(username):
         user = await conn.fetchrow("SELECT user_id FROM users WHERE username = $1", username)
         return user['user_id'] if user else None
 
-# --- МЕНЮ ---
 def get_main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"🍬 Сладкий ({PRICE_SWEET}⭐)", callback_data="open_sweet"), 
@@ -138,7 +135,6 @@ async def start(message: Message):
     user = await get_user(message.from_user.id)
     await message.answer(f"Добрый день, {message.from_user.first_name}!\nТвой баланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ЗАДАНИЯ ---
 @dp.callback_query(F.data == "tasks_menu")
 async def tasks_menu(call: CallbackQuery):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -198,7 +194,6 @@ async def check_sub(call: CallbackQuery):
     await call.answer("Задание выполнено! Ты получил 100⭐", show_alert=True)
     await tasks_once(call)
 
-# --- КЕЙСЫ ---
 @dp.callback_query(F.data == "open_sweet")
 async def sweet_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -257,7 +252,6 @@ async def luxury_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"💎 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ОТКРЫТИЕ БОНУСНЫХ КЕЙСОВ ---
 @dp.callback_query(F.data.startswith("open_bonus_"))
 async def open_bonus_callback(call: CallbackQuery):
     item_name = call.data.replace("open_bonus_", "")
@@ -286,7 +280,6 @@ async def open_bonus_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"🍬 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- БОНУСЫ ---
 @dp.callback_query(F.data == "watch_ad")
 async def watch_ad_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -318,7 +311,6 @@ async def daily_gift_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"📅 Ежедневный подарок: {reward}⭐\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ПЕРЕВОДЫ ---
 @dp.callback_query(F.data == "transfer_menu")
 async def transfer_menu_callback(call: CallbackQuery):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -393,7 +385,6 @@ async def process_transfer_gift(message: Message, state: FSMContext):
     await state.clear()
     await message.answer(f"✅ Ты подарил {user_item['item_name']} пользователю {username}!", reply_markup=get_main_menu())
 
-# --- ПРОФИЛЬ И ТОП ---
 @dp.callback_query(F.data == "profile")
 async def profile_callback(call: CallbackQuery):
     user = await get_user(call.from_user.id)
