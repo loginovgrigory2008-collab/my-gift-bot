@@ -329,6 +329,27 @@ async def top_balance_callback(call: CallbackQuery):
 @dp.callback_query(F.data == "back_to_menu")
 async def back_to_menu(call: CallbackQuery):
     await call.message.edit_text("Главное меню:", reply_markup=get_main_menu())
+# --- ОБРАБОТЧИКИ КОМАНД (для меню) ---
+
+@dp.message(Command("top"))
+async def top_command(message: Message):
+    async with db_pool.acquire() as conn:
+        top = await conn.fetch("SELECT username, balance FROM users ORDER BY balance DESC LIMIT 10")
+    text = "🏆 Топ-10 по балансу:\n\n" + "".join([f"{i}. {u['username'] or 'Игрок'} — {u['balance']}⭐\n" for i, u in enumerate(top, 1)])
+    await message.answer(text, reply_markup=get_main_menu())
+
+@dp.message(Command("profile"))
+async def profile_command(message: Message):
+    user = await get_user(message.from_user.id)
+    await message.answer(f"👤 Профиль:\nИмя: {message.from_user.first_name}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
+
+@dp.message(Command("inventory"))
+async def inventory_command(message: Message):
+    items = await get_inventory(message.from_user.id)
+    if not items:
+        return await message.answer("Инвентарь пуст!", reply_markup=get_main_menu())
+    text = "🎒 Твой инвентарь:\n\n" + "".join([f"{item['item_name']}: {item['amount']} шт.\n" for item in items])
+    await message.answer(text, reply_markup=get_main_menu())
 
 async def main():
     await init_db()
