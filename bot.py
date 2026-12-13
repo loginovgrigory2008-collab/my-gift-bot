@@ -10,7 +10,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 
 # --- НАСТРОЙКИ ---
-BOT_TOKEN = "9158867877:AAHS3Ydk64E9_MpXUlDl8ryjaLT2lIy2ipc"
+import os
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 PRICE_SWEET = 30
 PRICE_LUXURY = 100
 BONUS_COOLDOWN = 3600
