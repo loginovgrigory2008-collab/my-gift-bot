@@ -10,7 +10,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 import os
 
-# --- НАСТРОЙКИ ---
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 DB_URL = os.getenv("DATABASE_URL")
 PRICE_SWEET = 30
@@ -32,7 +31,6 @@ class TransferStates(StatesGroup):
 class TopUpStates(StatesGroup):
     waiting_for_amount = State()
 
-# --- БАЗА ДАННЫХ ---
 async def init_db():
     global db_pool
     print("=== ПОДКЛЮЧЕНИЕ К POSTGRESQL ===")
@@ -109,7 +107,6 @@ async def remove_from_inventory(user_id, item_name, amount):
     async with db_pool.acquire() as conn:
         await conn.execute("UPDATE inventory SET amount = amount - $1 WHERE user_id = $2 AND item_name = $3", amount, user_id, item_name)
 
-# --- МЕНЮ ---
 def get_main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"🍬 Сладкий ({PRICE_SWEET}⭐)", callback_data="open_sweet"), 
@@ -131,7 +128,6 @@ async def start(message: Message):
     user = await get_user(message.from_user.id)
     await message.answer(f"Добрый день, {message.from_user.first_name}!\nТвой баланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ЗАДАНИЯ ---
 @dp.callback_query(F.data == "tasks_menu")
 async def tasks_menu(call: CallbackQuery):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -191,7 +187,6 @@ async def check_sub(call: CallbackQuery):
     await call.answer("Задание выполнено! Ты получил 100⭐", show_alert=True)
     await tasks_once(call)
 
-# --- КЕЙСЫ ---
 @dp.callback_query(F.data == "open_sweet")
 async def sweet_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -250,7 +245,6 @@ async def luxury_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"💎 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ОТКРЫТИЕ БОНУСНЫХ КЕЙСОВ ---
 @dp.callback_query(F.data.startswith("open_bonus_"))
 async def open_bonus_callback(call: CallbackQuery):
     item_name = call.data.replace("open_bonus_", "")
@@ -279,7 +273,6 @@ async def open_bonus_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"🍬 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ОПЛАТА ---
 @dp.callback_query(F.data == "top_up")
 async def top_up_start(call: CallbackQuery, state: FSMContext):
     await call.message.edit_text("Введи сумму (например: 50, 100):\n/cancel для отмены.")
@@ -319,7 +312,6 @@ async def successful_payment(message: Message):
         
     await message.answer(msg, reply_markup=get_main_menu(), parse_mode="Markdown")
 
-# --- ИНВЕНТАРЬ, ПРОФИЛЬ, БОНУСЫ ---
 @dp.callback_query(F.data == "daily_gift")
 async def daily_gift_callback(call: CallbackQuery):
     user_id = call.from_user.id
