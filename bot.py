@@ -35,7 +35,7 @@ class TopUpStates(StatesGroup):
 
 # --- БАЗА ДАННЫХ (без изменений) ---
 def init_db():
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("""CREATE TABLE IF NOT EXISTS users 
                       (user_id INTEGER PRIMARY KEY, username TEXT, balance INTEGER, last_bonus INTEGER DEFAULT 0, last_daily INTEGER DEFAULT 0)""")
@@ -45,7 +45,7 @@ def init_db():
     conn.close()
 
 def get_user_data(user_id, username=""):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("SELECT balance, last_bonus, last_daily FROM users WHERE user_id = ?", (user_id,))
     result = cursor.fetchone()
@@ -60,21 +60,21 @@ def get_user_data(user_id, username=""):
     return result[0], result[1], result[2]
 
 def update_balance(user_id, amount):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
     conn.commit()
     conn.close()
 
 def set_time(user_id, column, timestamp):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute(f"UPDATE users SET {column} = ? WHERE user_id = ?", (timestamp, user_id))
     conn.commit()
     conn.close()
 
 def add_to_inventory(user_id, item_name, amount=1):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("""INSERT INTO inventory (user_id, item_name, amount) VALUES (?, ?, ?) 
                       ON CONFLICT(user_id, item_name) DO UPDATE SET amount = amount + ?""", (user_id, item_name, amount, amount))
@@ -82,7 +82,7 @@ def add_to_inventory(user_id, item_name, amount=1):
     conn.close()
 
 def get_inventory(user_id):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("SELECT item_name, amount FROM inventory WHERE user_id = ? AND amount > 0", (user_id,))
     result = cursor.fetchall()
@@ -90,7 +90,7 @@ def get_inventory(user_id):
     return result
 
 def remove_from_inventory(user_id, item_name, amount):
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("UPDATE inventory SET amount = amount - ? WHERE user_id = ? AND item_name = ?", (amount, user_id, item_name))
     conn.commit()
@@ -98,7 +98,7 @@ def remove_from_inventory(user_id, item_name, amount):
 
 def find_user_by_username(username):
     username = username.replace("@", "")
-    conn = sqlite3.connect("users.db")
+    conn = sqlite3.connect("/tmp/users.db")
     cursor = conn.cursor()
     cursor.execute("SELECT user_id FROM users WHERE username = ?", (username,))
     result = cursor.fetchone()
