@@ -47,6 +47,8 @@ async def init_db():
                 last_daily INTEGER DEFAULT 0,
                 daily_sweet INTEGER DEFAULT 0,
                 daily_spent INTEGER DEFAULT 0,
+                daily_sweet_claimed BOOLEAN DEFAULT FALSE,
+                daily_spent_claimed BOOLEAN DEFAULT FALSE,
                 weekly_topup INTEGER DEFAULT 0,
                 weekly_cases INTEGER DEFAULT 0,
                 subscribed BOOLEAN DEFAULT FALSE,
@@ -76,7 +78,7 @@ async def get_user(user_id, username=""):
         # Сброс ежедневных заданий
         today = datetime.now().date()
         if user['last_daily_reset'] != today:
-            await conn.execute("UPDATE users SET daily_sweet = 0, daily_spent = 0, last_daily_reset = $1 WHERE user_id = $2", today, user_id)
+            await conn.execute("UPDATE users SET daily_sweet = 0, daily_spent = 0, daily_sweet_claimed = FALSE, daily_spent_claimed = FALSE, last_daily_reset = $1 WHERE user_id = $2", today, user_id)
             user = await conn.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
 
         # Сброс еженедельных заданий (в понедельник)
@@ -115,6 +117,8 @@ def get_main_menu():
         [InlineKeyboardButton(text=f"🍬 Сладкий ({PRICE_SWEET}⭐)", callback_data="open_sweet"), 
          InlineKeyboardButton(text=f"💎 Люкс ({PRICE_LUXURY}⭐)", callback_data="open_luxury")],
         [InlineKeyboardButton(text="💳 Пополнить баланс", callback_data="top_up")],
+        [InlineKeyboardButton(text="📅 Ежедневный", callback_data="daily_gift"), 
+         InlineKeyboardButton(text="🎁 Реклама", callback_data="watch_ad")],
         [InlineKeyboardButton(text="🎒 Инвентарь", callback_data="inventory"), 
          InlineKeyboardButton(text="💸 Переводы", callback_data="transfer_menu")],
         [InlineKeyboardButton(text="📋 Задания", callback_data="tasks_menu")],
@@ -143,11 +147,14 @@ async def tasks_menu(call: CallbackQuery):
 @dp.callback_query(F.data == "tasks_daily")
 async def tasks_daily(call: CallbackQuery):
     user = await get_user(call.from_user.id)
+    sweet_status = "✅" if user['daily_sweet_claimed'] else f"{user['daily_sweet']}/3"
+    spent_status = "✅" if user['daily_spent_claimed'] else f"{user['daily_spent']}/50"
+    
     text = (
         "📅 **Ежедневные задания:**\n\n"
-        f"1. Открой 3 сладких кейса (Прогресс: {user['daily_sweet']}/3)\n"
+        f"1. Открой 3 сладких кейса (Прогресс: {sweet_status})\n"
         "   *Награда: 40⭐*\n\n"
-        f"2. Потрать 50⭐ на кейсы (Прогресс: {user['daily_spent']}/50)\n"
+        f"2. Потрать 50⭐ на кейсы (Прогресс: {spent_status})\n"
         "   *Награда: Бесплатный Сладкий кейс*"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="tasks_menu")]])
@@ -217,13 +224,15 @@ async def sweet_callback(call: CallbackQuery):
     await update_field(user_id, 'daily_sweet')
     user = await get_user(user_id)
     
-    if user['daily_sweet'] >= 3:
+    # Проверка заданий
+    if user['daily_sweet'] >= 3 and not user['daily_sweet_claimed']:
         await update_balance(user_id, 40)
-        await update_field(user_id, 'daily_sweet', -3)
+        await update_field(user_id, 'daily_sweet_claimed', 1)
         msg += "\n\n🎉 **Задание выполнено! Ты получил 40⭐ за 3 кейса!**"
-    if user['daily_spent'] >= 50:
+        
+    if user['daily_spent'] >= 50 and not user['daily_spent_claimed']:
         await add_to_inventory(user_id, "🍬 Сладкий кейс (Бонус)")
-        await update_field(user_id, 'daily_spent', -50)
+        await update_field(user_id, 'daily_spent_claimed', 1)
         msg += "\n\n🎉 **Задание выполнено! Ты получил бесплатный Сладкий кейс!**"
         
     user = await get_user(user_id)
@@ -252,7 +261,7 @@ async def luxury_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"💎 {msg}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ОПЛАТА И БОНУСЫ ---
+# --- ОПЛАТА ---
 @dp.callback_query(F.data == "top_up")
 async def top_up_start(call: CallbackQuery, state: FSMContext):
     await call.message.edit_text("Введи сумму (например: 50, 100):\n/cancel для отмены.")
@@ -292,6 +301,7 @@ async def successful_payment(message: Message):
         
     await message.answer(msg, reply_markup=get_main_menu(), parse_mode="Markdown")
 
+# --- ОСТАЛЬНОЕ ---
 @dp.callback_query(F.data == "daily_gift")
 async def daily_gift_callback(call: CallbackQuery):
     user_id = call.from_user.id
@@ -305,7 +315,6 @@ async def daily_gift_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"📅 Ежедневный подарок: {reward}⭐\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ИНВЕНТАРЬ И ПРОФИЛЬ ---
 @dp.callback_query(F.data == "inventory")
 async def inventory_callback(call: CallbackQuery):
     items = await get_inventory(call.from_user.id)
