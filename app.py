@@ -5,13 +5,13 @@ import bot
 
 app = Flask(__name__)
 
-@app.route('/')
+@app.route('/', methods=['GET'])
 def home():
-    return "Bot is running"
+    return "OK", 200
 
-@app.route('/health')
+@app.route('/health', methods=['GET'])
 def health():
-    return "OK"
+    return "OK", 200
 
 def run_bot():
     import asyncio
