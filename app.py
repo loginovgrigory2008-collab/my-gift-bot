@@ -9,15 +9,17 @@ app = Flask(__name__)
 def home():
     return "OK", 200
 
-@app.route('/health', methods=['GET'])
-def health():
-    return "OK", 200
-
 def run_bot():
+    print("=== ЗАПУСК БОТА В ПОТОКЕ ===")
     import asyncio
-    asyncio.run(bot.main())
+    try:
+        asyncio.run(bot.main())
+        print("=== БОТ УСПЕШНО ЗАВЕРШИЛ РАБОТУ ===")
+    except Exception as e:
+        print(f"!!! ОШИБКА В БОТЕ: {e} !!!")
 
 if __name__ == "__main__":
+    print("=== ЗАПУСК FLASK ===")
     bot_thread = threading.Thread(target=run_bot)
     bot_thread.daemon = True
     bot_thread.start()
