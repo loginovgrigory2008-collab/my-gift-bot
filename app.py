@@ -10,7 +10,8 @@ def home():
     return "OK", 200
 
 def run_bot():
-    print("=== ЗАПУСК БОТА В ПОТОКЕ ===")
+    token = os.getenv("BOT_TOKEN")
+    print(f"=== ДЛИНА ТОКЕНА: {len(token) if token else 'ТОКЕН НЕ НАЙДЕН'} ===")
     import asyncio
     try:
         asyncio.run(bot.main())
