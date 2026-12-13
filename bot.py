@@ -339,8 +339,14 @@ async def back_to_menu(call: CallbackQuery):
     await call.message.edit_text("Главное меню:", reply_markup=get_main_menu())
 
 async def main():
-    init_db()
-    await dp.start_polling(bot)
+    try:
+        print("=== ПОПЫТКА ИНИЦИАЛИЗАЦИИ БАЗЫ ДАННЫХ ===")
+        init_db()
+        print("=== БАЗА ДАННЫХ УСПЕШНО ИНИЦИАЛИЗИРОВАНА ===")
+        print("=== ЗАПУСК БОТА (POLLING) ===")
+        await dp.start_polling(bot)
+    except Exception as e:
+        print(f"!!! КРИТИЧЕСКАЯ ОШИБКА В MAIN: {e} !!!")
 # --- АДМИН-КОМАНДА ДЛЯ ПРОСМОТРА БАЛАНСА ЗВЁЗД ---
 @dp.message(Command("admin_balance"))
 async def admin_balance(message: Message):
