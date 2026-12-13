@@ -18,6 +18,11 @@ PRICE_LUXURY = 100
 BONUS_COOLDOWN = 3600
 DAILY_COOLDOWN = 86400
 
+SELL_PRICES = {
+    "🧸 Мишка": 10, "❤️ Сердечко": 10, "🍰 Тортик": 30,
+    "🌹 Роза": 15, "🚀 Ракета": 30, "💍 Колечко": 70
+}
+
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 db_pool = None
@@ -84,7 +89,17 @@ async def get_inventory(user_id):
         items = await conn.fetch("SELECT item_name, amount FROM inventory WHERE user_id = $1 AND amount > 0", user_id)
         return items
 
-# --- МЕНЮ И КОМАНДЫ ---
+async def remove_from_inventory(user_id, item_name, amount):
+    async with db_pool.acquire() as conn:
+        await conn.execute("UPDATE inventory SET amount = amount - $1 WHERE user_id = $2 AND item_name = $3", amount, user_id, item_name)
+
+async def find_user_by_username(username):
+    username = username.replace("@", "")
+    async with db_pool.acquire() as conn:
+        user = await conn.fetchrow("SELECT user_id FROM users WHERE username = $1", username)
+        return user['user_id'] if user else None
+
+# --- МЕНЮ ---
 def get_main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"🍬 Сладкий ({PRICE_SWEET}⭐)", callback_data="open_sweet"), 
@@ -92,7 +107,8 @@ def get_main_menu():
         [InlineKeyboardButton(text="💳 Пополнить баланс", callback_data="top_up")],
         [InlineKeyboardButton(text="📅 Ежедневный", callback_data="daily_gift"), 
          InlineKeyboardButton(text="🎁 Реклама", callback_data="watch_ad")],
-        [InlineKeyboardButton(text="🎒 Инвентарь", callback_data="inventory")],
+        [InlineKeyboardButton(text="🎒 Инвентарь", callback_data="inventory"), 
+         InlineKeyboardButton(text="💸 Переводы", callback_data="transfer_menu")],
         [InlineKeyboardButton(text="🏆 Топ по балансу", callback_data="top_balance")],
         [InlineKeyboardButton(text="👤 Мой профиль", callback_data="profile")]
     ])
@@ -158,6 +174,115 @@ async def watch_ad_callback(call: CallbackQuery):
     user = await get_user(user_id)
     await call.message.edit_text(f"🎁 Бонус за рекламу: 50⭐\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
+# --- ИНВЕНТАРЬ И ПРОДАЖА ---
+@dp.callback_query(F.data == "inventory")
+async def inventory_callback(call: CallbackQuery):
+    items = await get_inventory(call.from_user.id)
+    if not items: return await call.answer("Инвентарь пуст!", show_alert=True)
+    keyboard = []
+    text = "🎒 Твой инвентарь:\n\n"
+    for item in items:
+        name = item['item_name']
+        price = SELL_PRICES.get(name, 0)
+        text += f"{name}: {item['amount']} шт.\n"
+        keyboard.append([InlineKeyboardButton(text=f"Продать {name} (+{price}⭐)", callback_data=f"sell_{name}")])
+    keyboard.append([InlineKeyboardButton(text="💰 Продать ВСЁ", callback_data="sell_all")])
+    keyboard.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_menu")])
+    await call.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard))
+
+@dp.callback_query(F.data.startswith("sell_"), F.data != "sell_all")
+async def sell_item_callback(call: CallbackQuery):
+    item_name = call.data.replace("sell_", "")
+    user_id = call.from_user.id
+    items = await get_inventory(user_id)
+    user_item = next((i for i in items if i['item_name'] == item_name), None)
+    if not user_item or user_item['amount'] <= 0: return await call.answer("У тебя нет этого предмета!", show_alert=True)
+    price = SELL_PRICES.get(item_name, 0)
+    await remove_from_inventory(user_id, item_name, 1)
+    await update_balance(user_id, price)
+    await call.answer(f"Ты продал {item_name} за {price}⭐", show_alert=True)
+    await inventory_callback(call) 
+
+@dp.callback_query(F.data == "sell_all")
+async def sell_all_callback(call: CallbackQuery):
+    user_id = call.from_user.id
+    items = await get_inventory(user_id)
+    if not items: return await call.answer("Инвентарь пуст!", show_alert=True)
+    total_stars = 0
+    for item in items:
+        total_stars += SELL_PRICES.get(item['item_name'], 0) * item['amount']
+        await remove_from_inventory(user_id, item['item_name'], item['amount'])
+    await update_balance(user_id, total_stars)
+    await call.answer(f"Ты продал всё и получил {total_stars}⭐!", show_alert=True)
+    await call.message.edit_text(f"✅ Ты продал весь инвентарь и получил {total_stars}⭐", reply_markup=get_main_menu())
+
+# --- ПЕРЕВОДЫ ---
+@dp.callback_query(F.data == "transfer_menu")
+async def transfer_menu_callback(call: CallbackQuery):
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💸 Перевести звёзды", callback_data="transfer_stars")],
+        [InlineKeyboardButton(text="🎁 Подарить предмет", callback_data="transfer_gift")],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_menu")]
+    ])
+    await call.message.edit_text("Выбери, что хочешь перевести:", reply_markup=keyboard)
+
+@dp.callback_query(F.data == "transfer_stars")
+async def transfer_stars_start(call: CallbackQuery, state: FSMContext):
+    await call.message.edit_text("Введи юзернейм и сумму через пробел (например: `@durov 50`).\nДля отмены напиши /cancel.")
+    await state.set_state(TransferStates.waiting_for_stars)
+
+@dp.message(TransferStates.waiting_for_stars)
+async def process_transfer_stars(message: Message, state: FSMContext):
+    if message.text == "/cancel":
+        await state.clear()
+        return await message.answer("Отменено.", reply_markup=get_main_menu())
+    try:
+        username, amount_str = message.text.split()
+        amount = int(amount_str)
+        if amount <= 0: raise ValueError
+    except:
+        return await message.answer("Ошибка! Напиши в формате: `@username 50`")
+    target_id = await find_user_by_username(username)
+    sender_id = message.from_user.id
+    if not target_id: return await message.answer("Пользователь не найден. Он должен сначала зайти в бота.")
+    if target_id == sender_id: return await message.answer("Нельзя переводить самому себе!")
+    balance = (await get_user(sender_id))['balance']
+    if balance < amount: return await message.answer("Недостаточно звезд!")
+    await update_balance(sender_id, -amount)
+    await update_balance(target_id, amount)
+    await state.clear()
+    await message.answer(f"✅ Ты перевел {amount}⭐ пользователю {username}!", reply_markup=get_main_menu())
+
+@dp.callback_query(F.data == "transfer_gift")
+async def transfer_gift_start(call: CallbackQuery, state: FSMContext):
+    items = await get_inventory(call.from_user.id)
+    if not items: return await call.answer("У тебя нет подарков!", show_alert=True)
+    text = "Введи юзернейм и название подарка (например: `@durov 🧸 Мишка`).\nДоступные подарки: " + ", ".join([i['item_name'] for i in items]) + "\nДля отмены напиши /cancel."
+    await call.message.edit_text(text)
+    await state.set_state(TransferStates.waiting_for_gift)
+
+@dp.message(TransferStates.waiting_for_gift)
+async def process_transfer_gift(message: Message, state: FSMContext):
+    if message.text == "/cancel":
+        await state.clear()
+        return await message.answer("Отменено.", reply_markup=get_main_menu())
+    try:
+        parts = message.text.split(maxsplit=1)
+        username = parts[0]
+        item_name = parts[1]
+    except:
+        return await message.answer("Ошибка! Напиши в формате: `@username 🧸 Мишка`")
+    target_id = await find_user_by_username(username)
+    sender_id = message.from_user.id
+    if not target_id: return await message.answer("Пользователь не найден.")
+    items = await get_inventory(sender_id)
+    user_item = next((i for i in items if i['item_name'].lower() == item_name.lower()), None)
+    if not user_item: return await message.answer("У тебя нет такого подарка.")
+    await remove_from_inventory(sender_id, user_item['item_name'], 1)
+    await add_to_inventory(target_id, user_item['item_name'])
+    await state.clear()
+    await message.answer(f"✅ Ты подарил {user_item['item_name']} пользователю {username}!", reply_markup=get_main_menu())
+
 # --- ОПЛАТА ---
 @dp.callback_query(F.data == "top_up")
 async def top_up_start(call: CallbackQuery, state: FSMContext):
@@ -188,18 +313,11 @@ async def successful_payment(message: Message):
     user = await get_user(message.from_user.id)
     await message.answer(f"✅ Успешно пополнено на {amount}⭐\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
 
-# --- ПРОФИЛЬ И ИНВЕНТАРЬ ---
+# --- ПРОФИЛЬ И ТОП ---
 @dp.callback_query(F.data == "profile")
 async def profile_callback(call: CallbackQuery):
     user = await get_user(call.from_user.id)
     await call.message.edit_text(f"👤 Профиль:\nИмя: {call.from_user.first_name}\nБаланс: {user['balance']}⭐", reply_markup=get_main_menu())
-
-@dp.callback_query(F.data == "inventory")
-async def inventory_callback(call: CallbackQuery):
-    items = await get_inventory(call.from_user.id)
-    if not items: return await call.answer("Инвентарь пуст!", show_alert=True)
-    text = "🎒 Твой инвентарь:\n\n" + "".join([f"{item['item_name']}: {item['amount']} шт.\n" for item in items])
-    await call.message.edit_text(text, reply_markup=get_main_menu())
 
 @dp.callback_query(F.data == "top_balance")
 async def top_balance_callback(call: CallbackQuery):
@@ -207,6 +325,10 @@ async def top_balance_callback(call: CallbackQuery):
         top = await conn.fetch("SELECT username, balance FROM users ORDER BY balance DESC LIMIT 10")
     text = "🏆 Топ-10 по балансу:\n\n" + "".join([f"{i}. {u['username'] or 'Игрок'} — {u['balance']}⭐\n" for i, u in enumerate(top, 1)])
     await call.message.edit_text(text, reply_markup=get_main_menu())
+
+@dp.callback_query(F.data == "back_to_menu")
+async def back_to_menu(call: CallbackQuery):
+    await call.message.edit_text("Главное меню:", reply_markup=get_main_menu())
 
 async def main():
     await init_db()
