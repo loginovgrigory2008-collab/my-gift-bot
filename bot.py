@@ -108,12 +108,6 @@ async def remove_from_inventory(user_id, item_name, amount):
     async with db_pool.acquire() as conn:
         await conn.execute("UPDATE inventory SET amount = amount - $1 WHERE user_id = $2 AND item_name = $3", amount, user_id, item_name)
 
-async def find_user_by_username(username):
-    username = username.replace("@", "")
-    async with db_pool.acquire() as conn:
-        user = await conn.fetchrow("SELECT user_id FROM users WHERE username = $1", username)
-        return user['user_id'] if user else None
-
 def get_main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=f"🍬 Сладкий ({PRICE_SWEET}⭐)", callback_data="open_sweet"), 
